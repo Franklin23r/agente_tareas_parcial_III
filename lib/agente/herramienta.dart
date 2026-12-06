@@ -18,7 +18,7 @@ abstract interface class HerramientaAgente {
   Future<AccionPreparada> preparar(Map<String, Object?> argumentos);
 }
 
-enum TipoParametro { texto, entero }
+enum TipoParametro { texto, entero, decimal }
 
 class Parametro {
   const Parametro(

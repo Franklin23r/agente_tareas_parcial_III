@@ -1,112 +1,158 @@
 import 'package:agente_tareas/agente/agente.dart';
 import 'package:agente_tareas/agente/herramienta.dart';
-import 'package:agente_tareas/agente/herramientas_tareas.dart';
+import 'package:agente_tareas/agente/herramientas_gastos.dart';
 import 'package:agente_tareas/agente/mensajes.dart';
 import 'package:agente_tareas/agente/modelo_agente.dart';
-import 'package:agente_tareas/datos/repositorio_memoria.dart';
+import 'package:agente_tareas/datos/repositorio_memoria_gastos.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Modelo de prueba: responde en el orden del guion y guarda lo que recibió.
 class ModeloGuionado implements ModeloAgente {
   ModeloGuionado(this._guion);
+
   final List<MensajeModelo> _guion;
   final recibido = <List<MensajeAgente>>[];
   var _turno = 0;
 
   @override
-  Future<MensajeModelo> responder(List<MensajeAgente> h, List<HerramientaAgente> _) async {
-    recibido.add(h);
-    return _turno < _guion.length ? _guion[_turno++] : _guion.last;
+  Future<MensajeModelo> responder(
+    List<MensajeAgente> historial,
+    List<HerramientaAgente> herramientas,
+  ) async {
+    recibido.add(historial);
+    return _turno < _guion.length
+        ? _guion[_turno++]
+        : _guion.last;
   }
 
-  String ultimoResultado() => (recibido.last.last as MensajeResultados).resultados.last.resultado;
+  String ultimoResultado() =>
+      (recibido.last.last as MensajeResultados)
+          .resultados.last.resultado;
 }
 
 void main() {
-  final hoy = DateTime(2026, 11, 21);
-  late RepositorioMemoria repo;
+  late RepositorioMemoriaGastos repo;
   late List<String> confirmaciones;
 
   setUp(() {
-    repo = RepositorioMemoria(tareasDeEjemplo(hoy));
+    repo = RepositorioMemoriaGastos();
     confirmaciones = [];
   });
 
-  AgenteTareas agente(ModeloAgente modelo, {required bool aprobar, int max = 8}) => AgenteTareas(
-        modelo: modelo,
-        herramientas: herramientasDeTareas(repo, ahora: () => hoy),
-        confirmar: (accion) async {
-          confirmaciones.add(accion.descripcion);
-          return aprobar;
-        },
-        maxIteraciones: max,
-      );
+  AgenteTareas crearAgente(
+    ModeloAgente modelo, {
+    required bool aprobar,
+    int max = 8,
+  }) {
+    return AgenteTareas(
+      modelo: modelo,
+      herramientas: herramientasDeGastos(repo),
+      confirmar: (accion) async {
+        confirmaciones.add(accion.descripcion);
+        return aprobar;
+      },
+      maxIteraciones: max,
+    );
+  }
 
   const fin = MensajeModelo(texto: 'Listo.');
 
-  test('cadena buscar → eliminar con aprobación', () async {
-    final modelo = ModeloGuionado([
-      const MensajeModelo(llamadas: [LlamadaHerramienta('buscar_tareas', {'texto': 'laboratorio'})]),
-      const MensajeModelo(llamadas: [LlamadaHerramienta('eliminar_tarea', {'id': 3})]),
-      fin,
-    ]);
-    expect(await agente(modelo, aprobar: true).enviar('elimina el laboratorio'), 'Listo.');
-    expect(confirmaciones.single, contains('ELIMINAR'));
-    expect(await repo.porId(3), isNull);
+  const llamadaGasto = MensajeModelo(
+    llamadas: [
+      LlamadaHerramienta('agregar_gasto', {
+        'descripcion': 'almuerzo',
+        'monto': 5.50,
+        'categoria': 'alimentacion',
+      }),
+    ],
+  );
+
+  test('registra un gasto después de recibir aprobación', () async {
+    final modelo = ModeloGuionado([llamadaGasto, fin]);
+
+    expect(
+      await crearAgente(modelo, aprobar: true).enviar('Registra un gasto'),
+      'Listo.',
+    );
+
+    expect(confirmaciones, hasLength(1));
+    expect(confirmaciones.single, contains('almuerzo'));
+
+    final gastos = await repo.todos();
+    expect(gastos, hasLength(1));
+    expect(gastos.single.descripcion, 'almuerzo');
   });
 
-  test('acción RECHAZADA: no cambia nada y el modelo lo sabe', () async {
-    final modelo = ModeloGuionado([
-      const MensajeModelo(llamadas: [LlamadaHerramienta('eliminar_tarea', {'id': 3})]),
-      fin,
-    ]);
-    await agente(modelo, aprobar: false).enviar('elimina #3');
-    expect(await repo.porId(3), isNotNull);
+  test('una acción rechazada no modifica el repositorio', () async {
+    final modelo = ModeloGuionado([llamadaGasto, fin]);
+
+    await crearAgente(modelo, aprobar: false).enviar('Registra un gasto');
+
+    expect(confirmaciones, hasLength(1));
+    expect(await repo.todos(), isEmpty);
     expect(modelo.ultimoResultado(), contains('RECHAZÓ'));
   });
 
-  test('las herramientas de lectura no piden confirmación', () async {
+  test('argumentos inválidos no solicitan confirmación', () async {
     final modelo = ModeloGuionado([
-      const MensajeModelo(llamadas: [
-        LlamadaHerramienta('obtener_fecha_actual', {}),
-        LlamadaHerramienta('resumir_carga', {'dias': 7}),
-      ]),
+      const MensajeModelo(
+        llamadas: [
+          LlamadaHerramienta('agregar_gasto', {
+            'descripcion': 'almuerzo',
+            'monto': -5.0,
+            'categoria': 'alimentacion',
+          }),
+        ],
+      ),
       fin,
     ]);
-    await agente(modelo, aprobar: false).enviar('¿cómo viene mi semana?');
-    expect(confirmaciones, isEmpty);
-  });
 
-  test('argumentos inválidos: no llega a pedir confirmación', () async {
-    final modelo = ModeloGuionado([
-      const MensajeModelo(llamadas: [
-        LlamadaHerramienta('crear_tarea', {'titulo': 'ab', 'fecha_limite': '01/01/2020'}),
-      ]),
-      fin,
-    ]);
-    await agente(modelo, aprobar: true).enviar('crea ab');
+    await crearAgente(modelo, aprobar: true).enviar('Registra un gasto');
+
     expect(confirmaciones, isEmpty);
+    expect(await repo.todos(), isEmpty);
     expect(modelo.ultimoResultado(), startsWith('Error:'));
   });
 
-  test('herramienta inexistente: observación de error, no excepción', () async {
+  test('una herramienta inexistente devuelve un error controlado', () async {
     final modelo = ModeloGuionado([
-      const MensajeModelo(llamadas: [LlamadaHerramienta('borrar_todo', {})]),
+      const MensajeModelo(
+        llamadas: [LlamadaHerramienta('borrar_todo', {})],
+      ),
       fin,
     ]);
-    expect(await agente(modelo, aprobar: true).enviar('borra todo'), 'Listo.');
-    expect(modelo.ultimoResultado(), contains('no existe la herramienta'));
-    expect(await repo.todas(), hasLength(5));
+
+    expect(
+      await crearAgente(modelo, aprobar: true).enviar('Borra todo'),
+      'Listo.',
+    );
+
+    expect(
+      modelo.ultimoResultado(),
+      contains('no existe la herramienta'),
+    );
+    expect(await repo.todos(), isEmpty);
   });
 
-  test('límite de iteraciones: un modelo en bucle se detiene', () async {
-    final enBucle = ModeloGuionado([
-      const MensajeModelo(llamadas: [LlamadaHerramienta('listar_tareas', {})]),
+  test('el límite de iteraciones detiene un modelo en bucle', () async {
+    final enBucle = ModeloGuionado([ 
+      const MensajeModelo(
+        llamadas: [
+          LlamadaHerramienta('agregar_gasto', {
+            'descripcion': 'café',
+            'monto': 2.0,
+            'categoria': 'alimentacion',
+          }),
+        ],
+      ),
     ]);
+
     await expectLater(
-      agente(enBucle, aprobar: true, max: 3).enviar('lista'),
+      crearAgente(enBucle, aprobar: false, max: 3)
+          .enviar('Registra un gasto'),
       throwsA(isA<AgenteException>()),
     );
+
     expect(enBucle.recibido, hasLength(3));
+    expect(await repo.todos(), isEmpty);
   });
 }

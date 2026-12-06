@@ -6,23 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'agente/modelo_agente.dart';
 import 'app.dart';
-import 'datos/repositorio_memoria.dart';
-import 'dominio/fechas.dart';
+import 'datos/repositorio_memoria_gastos.dart';
 import 'estado/providers.dart';
 import 'firebase_options.dart';
 import 'ia/gemini_modelo_agente.dart';
 import 'ia/modelo_simulado.dart';
 
-/// Modo del agente:
-/// flutter run                                   -> simulado
-/// flutter run --dart-define=AGENTE=gemini       -> Gemini
-
+/// Modo del agente: simulado o Gemini.
 const modo = String.fromEnvironment(
   'AGENTE',
   defaultValue: 'simulado',
 );
 
-/// Modelo de Gemini Flash-Lite
+/// Modelo de Gemini Flash-Lite.
 const nombreModelo = String.fromEnvironment(
   'GEMINI_MODEL',
   defaultValue: 'gemini-3.5-flash-lite',
@@ -34,17 +30,16 @@ Future<void> main() async {
   final ModeloAgente modelo;
 
   if (modo == 'gemini') {
-    // Inicializar Firebase
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
 
-    // Activar Firebase App Check para Chrome
     await FirebaseAppCheck.instance.activate(
-      providerWeb: ReCaptchaEnterpriseProvider('6LdpdD4uAAAAAH2F8dRWsgtKKMLrvrNlzazbOLz0'),
+      providerWeb: ReCaptchaEnterpriseProvider(
+        '6LdpdD4uAAAAAH2F8dRWsgtKKMLrvrNlzazbOLz0',
+      ),
     );
 
-    // Inicializar el agente Gemini
     modelo = GeminiModeloAgente(
       nombreModelo: nombreModelo,
     );
@@ -52,16 +47,13 @@ Future<void> main() async {
     modelo = ModeloSimulado();
   }
 
-  // Repositorio de tareas
-  final repositorio = RepositorioMemoria(
-    tareasDeEjemplo(soloFecha(DateTime.now())),
-  );
+  // Repositorio en memoria para los gastos.
+  final repositorio = RepositorioMemoriaGastos();
 
-  // Iniciar aplicación
   runApp(
     ProviderScope(
       overrides: [
-        repositorioProvider.overrideWithValue(repositorio),
+        repositorioGastosProvider.overrideWithValue(repositorio),
         modeloAgenteProvider.overrideWithValue(modelo),
         modoAgenteProvider.overrideWithValue(modo),
       ],
