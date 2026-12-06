@@ -1,0 +1,25 @@
+name: agente_tareas
+description: "Laboratorio: app agéntica de tareas con Flutter, Riverpod y Gemini (Firebase AI Logic)."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.0.0
+  firebase_core: ^5.0.0
+  # Gemini a través de Firebase AI Logic: la credencial queda en el servidor,
+  # nunca dentro de la app.
+  firebase_ai: ^5.0.0
+  firebase_app_check: ^0.5.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
